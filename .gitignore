@@ -1,0 +1,14 @@
+# Data and generated files stay local; only the scripts in diagnosis/ are tracked
+/data/raw/
+/data/benchmark_v2/diagnosis/kaggle_*/
+/data/benchmark_v2/diagnosis/icmd_*
+*.pkl
+*.npz
+*.csv
+*.xlsx
+*.parquet
+*.txt
+!/requirements.txt
+__pycache__/
+.venv*/
+/salidas/

@@ -1,0 +1,8 @@
+"""Pack the prepared M4 o = 1 arrays (series with all four confirmation cells) and the cell code into m5_kernel.py -> kaggle_m5/run.py. Run from the repo root: python m5_build.py <this directory>."""
+import sys, io, base64, lzma, inspect, json, pickle, os; import numpy as np; sys.path.insert(0, sys.argv[1]); from layer_fit import *; import pool_fit
+p = sys.argv[1]; src = open(p + '/m5_kernel.py', encoding='utf8').read(); ns = {'np': np}; exec(src.split('#PREP#\n')[1].split('#/PREP#')[0], ns)
+R = pickle.load(open(p + '/kaggle_out_confirm/confirm_cells.pkl', 'rb')); S = sorted(s for s in {k[0] for k in R} if all((s, l, o) in R for l in (36, 48) for o in (0, 1)))
+b = io.BytesIO(); np.savez(b, **{f'{l}_{k}': v.astype(np.float32) for l in (36, 48) for k, v in ns['prep']([R[s, l, 1] for s in S], l).items()})
+data = f"B['M4'] = r'''{base64.b85encode(lzma.compress(b.getvalue(), preset=9 | lzma.PRESET_EXTREME)).decode()}'''"; code = f'FORMS = {FORMS!r}\n' + inspect.getsource(ets) + inspect.getsource(pool_fit.light)
+os.makedirs(p + '/kaggle_m5', exist_ok=True); src = src.replace('#DATA#', data).replace('#CODE#', code); open(p + '/kaggle_m5/run.py', 'w', encoding='utf8', newline='\n').write(src); print(len(S), 'M4 series;', len(src) // 1024, 'KB -> kaggle_m5/run.py')
+json.dump({"id": "alejopatio2001/annual-total-m5", "title": "annual-total-m5", "code_file": "run.py", "language": "python", "kernel_type": "script", "is_private": True, "enable_gpu": False, "enable_internet": True, "dataset_sources": [], "competition_sources": ["m5-forecasting-accuracy"], "kernel_sources": []}, open(p + '/kaggle_m5/kernel-metadata.json', 'w'))
