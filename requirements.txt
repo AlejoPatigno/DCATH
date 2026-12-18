@@ -3,6 +3,7 @@ pandas
 scipy
 scikit-learn
 statsmodels==0.15.0
-torch
+torch==2.11.0
 joblib
 matplotlib
+chronos-forecasting==3.0.0

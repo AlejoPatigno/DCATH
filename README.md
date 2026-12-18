@@ -1,6 +1,6 @@
 # DCATH: annual totals from short monthly series
 
-Code behind the results of "Calibrated Conformal Hybrid Forecasting for Annual Production Quantities from Short Monthly Series".
+Code behind the results of "Conformal Prediction Intervals for Annual Demand Totals from Short Monthly Series with a Cross-Series Width Unit".
 The scripts are in `data/benchmark_v2/diagnosis/`. No data is included.
 
 | Experiment | Question | Scripts | Data |
@@ -19,6 +19,8 @@ The scripts are in `data/benchmark_v2/diagnosis/`. No data is included.
 `*_rule.md` are the decision rules written before each run. The confirmation rule tested learned weights; equal weights come from the later ablation on the same series.
 `posthoc_baselines.py` scores the reference arms added after the planned comparisons (conformal ETS, constant unit, raw and conformal Zarpas).
 `chronos_*` runs the pretrained model Chronos-2 zero-shot on D1-D3 and scores it, also after the planned comparisons. `chronos_rule.md` was written before its run; the `fm.txt` it names is an earlier exploratory log that is not included.
+`review_checks.py` holds checks added after an internal review of the paper: no calibration, no limits on the centres, a zero floor, production cost on D2, coverage by group, medians, and group resampling. `zarpas_scale_check.py` repeats the Zarpas tuning with the scale of the source paper. Both read the saved cells of the runs above and fit no forecaster again.
+`width_unit_coefficients.json` holds the coefficients, means and standard deviations of the width unit for each D1 half and for the transfer model. They come from a retraining with the same code, seeds and data; its mean scores differ from the published ones by less than 0.2%.
 `layer_fit.py`, `pool_fit.py`, `annual_fit.py`, `year_fit.py` and `lib.py` hold shared functions. From them, only `ets`, `FORMS` and `light` reach the final results. Their exploratory entry points are not supported here.
 
 ## Data
@@ -46,8 +48,10 @@ python $D/t6_data.py $D ids && python $D/t6_build.py $D && OUT=$D/kaggle_out_t6 
 python $D/e7_build.py $D              && OUT=$D/kaggle_out_e7       python $D/kaggle_e7/run.py
 python $D/posthoc_baselines.py   # after E3; also reads the confirmation and M5 cells
 mkdir -p $D/kaggle_chronos && python $D/chronos_build.py $D && OUT=$D/kaggle_out_chronos M5_DIR=<folder with the M5 files> python $D/kaggle_chronos/run.py && python $D/chronos_score.py   # downloads Chronos-2
-SMOKE=1 python $D/e4_icmd.py
-SMOKE=1 python $D/e5_icmd.py
+SMOKE=1 python $D/e4_icmd.py   # needs the confirmation run (first line)
+SMOKE=1 python $D/e5_icmd.py   # needs the confirmation run (first line)
+python $D/review_checks.py     # last: needs the confirmation, M5, E3, posthoc and Chronos-2 outputs
+python $D/zarpas_scale_check.py
 ```
 
 Create each `OUT` folder first. E1-E3, E6 and E7 originally took 24 to 90 minutes each on a four-core Kaggle CPU with Python 3.13 and torch 2.11. `SMOKE=1` runs a small subset that checks the code path, not the results.
