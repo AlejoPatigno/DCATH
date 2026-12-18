@@ -18,6 +18,7 @@ The scripts are in `data/benchmark_v2/diagnosis/`. No data is included.
 
 `*_rule.md` are the decision rules written before each run. The confirmation rule tested learned weights; equal weights come from the later ablation on the same series.
 `posthoc_baselines.py` scores the reference arms added after the planned comparisons (conformal ETS, constant unit, raw and conformal Zarpas).
+`chronos_*` runs the pretrained model Chronos-2 zero-shot on D1-D3 and scores it, also after the planned comparisons. `chronos_rule.md` was written before its run; the `fm.txt` it names is an earlier exploratory log that is not included.
 `layer_fit.py`, `pool_fit.py`, `annual_fit.py`, `year_fit.py` and `lib.py` hold shared functions. From them, only `ets`, `FORMS` and `light` reach the final results. Their exploratory entry points are not supported here.
 
 ## Data
@@ -44,9 +45,14 @@ python $D/e3_build.py $D              && OUT=$D/kaggle_out_e3       python $D/ka
 python $D/t6_data.py $D ids && python $D/t6_build.py $D && OUT=$D/kaggle_out_t6 python $D/kaggle_t6/run.py
 python $D/e7_build.py $D              && OUT=$D/kaggle_out_e7       python $D/kaggle_e7/run.py
 python $D/posthoc_baselines.py   # after E3; also reads the confirmation and M5 cells
+mkdir -p $D/kaggle_chronos && python $D/chronos_build.py $D && OUT=$D/kaggle_out_chronos M5_DIR=<folder with the M5 files> python $D/kaggle_chronos/run.py && python $D/chronos_score.py   # downloads Chronos-2
 SMOKE=1 python $D/e4_icmd.py
 SMOKE=1 python $D/e5_icmd.py
 ```
 
 Create each `OUT` folder first. E1-E3, E6 and E7 originally took 24 to 90 minutes each on a four-core Kaggle CPU with Python 3.13 and torch 2.11. `SMOKE=1` runs a small subset that checks the code path, not the results.
 `e*_kernel.sha256` and `t6_rule.sha256` record the hashes of the files that produced the reported results.
+
+## License
+
+MIT, see `LICENSE`. It covers the code only. The data keep the terms of their owners.
