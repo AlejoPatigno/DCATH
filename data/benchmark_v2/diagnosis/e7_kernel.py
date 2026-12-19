@@ -1,4 +1,4 @@
-"""E7 of experiments-annual-totals-from-short-monthly-series-v03.md: company-pooled mid-year correction (H8) on Dominick's 23 categories, plus the H7 read. Rule fixed in the protocol before any run; nothing is trained.
+"""E7 of experiments-annual-totals-from-short-monthly-series-v03.md: company-pooled mid-year correction (H8) on Dominick's 15 categories, plus the H7 read. Rule fixed in the protocol before any run; nothing is trained.
 Method: the H8 proof of concept (Engram topic proposal/h8-poc-method). Cells: T6's light_h (k = 3, 6, 9) and pool_fit.light (k = 0, same seeds as E3), spliced by e7_build.py. Data: d3_monthly.npz of the private dataset annual-total-e3-data."""
 import os, subprocess, sys; os.environ['OMP_NUM_THREADS'] = '1'; SMOKE = bool(os.environ.get('SMOKE'))
 if not SMOKE and not os.environ.get('NO_PIP'): subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'statsmodels==0.15.0'], check=True)
@@ -8,13 +8,13 @@ OUT = os.environ.get('OUT', '/kaggle/working'); B = {}; t0 = time.time(); LS = (
 #DATA#
 g = lambda k: lzma.decompress(base64.b85decode(B[k]))
 W6 = np.load(io.BytesIO(g('W6')))  # (3 k, 5 seeds, 3): softmax weights over (ETS, Theta, last year) of T6's exported hybrid (t6_model.pkl, trained on fresh M4 o = 1 cells only)
-REF = np.load(io.BytesIO(g('REF')))  # (2015 UPC, 2 L, 2 o in (1, 0)): mean-rule k = 0 centre of E3's D3 cells, divided by the level
+REF = np.load(io.BytesIO(g('REF')))  # (1275 UPC, 2 L, 2 o in (1, 0)): mean-rule k = 0 centre of E3's D3 cells, divided by the level
 _f = lambda f: os.path.join(os.environ['E7_DATA'], f) if os.environ.get('E7_DATA') else next(iter(glob.glob(f'/kaggle/input/**/{f}', recursive=True)))
 d3 = np.load(_f('d3_monthly.npz')); S3 = [str(x) for x in d3['series_id']]; CAT3 = [str(x) for x in d3['category']]; Y3 = d3['values'].astype(float); MON3 = [str(x) for x in d3['months']]
 # ---- assert: categories and UPCs consistent with d3_monthly.npz (the file that fed E3)
 assert Y3.shape == (len(S3), 72) and len(set(S3)) == len(S3) == len(CAT3) and MON3[0] == '1991-05' and MON3[-1] == '1997-04' and np.isfinite(Y3).all() and (Y3 >= 0).all(), 'D3 file'
 assert all(m == f'{1991 + (4 + i) // 12}-{(4 + i) % 12 + 1:02d}' for i, m in enumerate(MON3)), 'D3 months are not 72 consecutive months'
-DIG = hashlib.sha256(('|'.join(S3) + '#' + '|'.join(CAT3)).encode()).hexdigest(); assert DIG == g('DIG').decode() and len(S3) == 2015 and len(set(CAT3)) == 23, 'UPCs or categories differ from d3_monthly.npz as packed'
+DIG = hashlib.sha256(('|'.join(S3) + '#' + '|'.join(CAT3)).encode()).hexdigest(); assert DIG == g('DIG').decode() and len(S3) == 1275 and len(set(CAT3)) == 15, 'UPCs or categories differ from d3_monthly.npz as packed'
 print(len(S3), 'D3 UPCs', len(set(CAT3)), 'categories; ids and categories match the packed digest', flush=True)
 FULL = {s: i for i, s in enumerate(S3)}
 if SMOKE:  # 5 categories, at most 20 UPCs each

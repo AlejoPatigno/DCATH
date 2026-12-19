@@ -1,5 +1,5 @@
 """Builds kaggle_krr/run.py: optimize_krr.py + krr_origin.py + embedded M4 (v[-72:-12] only)."""
-import base64, json, lzma, re, sys
+import base64, json, lzma, os, re, sys
 from pathlib import Path
 
 here = Path(__file__).resolve().parent
@@ -33,6 +33,6 @@ for part in range(krr_origin.NPARTS):
     (out / "kernel-metadata.json").write_text(json.dumps({
         "id": f"alejopatio2001/annual-total-krr-origins-{part}", "title": f"annual-total-krr-origins-{part}",
         "code_file": "run.py", "language": "python", "kernel_type": "script", "is_private": True,
-        "enable_gpu": False, "enable_internet": True, "dataset_sources": ["alejopatio2001/monthly-panel-p"],
+        "enable_gpu": False, "enable_internet": True, "dataset_sources": [os.environ["PANEL_DATASET"]],
         "competition_sources": [], "kernel_sources": []}, indent=2))
 print("run.py bytes:", len(run.encode()))

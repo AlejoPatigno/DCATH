@@ -11,8 +11,11 @@ Modes (argv[1]):
   strict    (default) the rule as written. Week 219 is OK=0 in every row of every category, so it is dropped and
             April 1993 is a partial month; the 72 months must then be contiguous full months.
   bridge219 DEVIATION for the operator to decide: week 219 is imputed as the mean of weeks 218 and 220 per UPC.
-  bridge219_pre60  operator-accepted D3 rule: bridge219 + eligibility on the 60 pre-test months -> dominicks_monthly_d3.pkl
-Run: PYTHONUTF8=1 CUDA_VISIBLE_DEVICES="" python -I dominicks_data.py [strict|bridge219]   (numpy + pandas, CPU).
+  bridge219_pre60  first D3 rule (superseded): bridge219 + eligibility on the 60 pre-test months. A week missing from one
+            category only is read as zero demand.
+  catgap4_pre60    D3 rule in use (dominicks_gap_rule.md): runs of up to 4 weeks missing from a category are bridged, categories
+            with longer runs are dropped, eligibility on the 60 pre-test months -> dominicks_monthly_d3.pkl
+Run: PYTHONUTF8=1 CUDA_VISIBLE_DEVICES="" python -I dominicks_data.py catgap4_pre60   (numpy + pandas, CPU).
 """
 import datetime as dt
 import os
@@ -29,6 +32,7 @@ RAW = os.path.join(os.path.dirname(os.path.dirname(OUT)), "raw", "dominicks")
 WEEK1 = dt.date(1989, 9, 14)  # manual p.21, week 1 starts 09/14/89
 N_MONTHS = 72
 MIN_SHARE = 0.9
+MAX_GAP = 4  # longest run of weeks missing from a category that is bridged
 # rows copied from the manual's decode table, pp.21-26
 MANUAL_ROWS = [(1, "1989-09-14", "1989-09-20"), (16, "1989-12-28", "1990-01-03"), (100, "1991-08-08", "1991-08-14"),
                (200, "1993-07-08", "1993-07-14"), (277, "1994-12-29", "1995-01-04"), (323, "1995-11-16", "1995-11-22")]
@@ -37,6 +41,16 @@ CHUNK = 3_000_000
 
 def week_start(w):
     return WEEK1 + dt.timedelta(days=7 * (int(w) - 1))
+
+
+def missing_runs(present, first, last):
+    """Runs (a, b) of weeks absent from `present` that overlap [first, last]; each run is returned whole."""
+    miss = np.setdiff1d(np.arange(1, last + 1), present)
+    runs = np.split(miss, np.flatnonzero(np.diff(miss) != 1) + 1) if len(miss) else []
+    return [(int(r[0]), int(r[-1])) for r in runs if r[-1] >= first]
+
+
+assert missing_runs([1, 2, 5, 6, 9], 4, 9) == [(3, 4), (7, 8)] and missing_runs([1, 2, 3], 1, 3) == []
 
 
 def read_category(zpath):
@@ -124,7 +138,7 @@ def main(mode="strict"):
     covered = np.zeros(max_week)
     covered[present - 1] = 1
     imputed = []
-    if mode.startswith("bridge219"):
+    if mode.startswith(("bridge219", "catgap4")):
         imputed = gaps
         covered[np.array(gaps) - 1] = 1
 
@@ -142,13 +156,26 @@ def main(mode="strict"):
     wide = tail[-(N_MONTHS + 12):] if len(tail) >= N_MONTHS + 12 else None
 
     ids, cats, vals, cnt, sums = [], [], [], {}, {}
+    weeks_in = np.flatnonzero(M[:, win].sum(1) > 0) + 1  # weeks that overlap the 72 months
+    bridged, dropped = {}, {}
     for cat, wk in weekly.items():
         upcs, ui = np.unique(wk.index.get_level_values(0).to_numpy(), return_inverse=True)
         w = wk.index.get_level_values(1).to_numpy().astype(int)
         W = np.zeros((len(upcs), max_week))
         np.add.at(W, (ui, w - 1), wk.to_numpy(dtype=float))
-        for g in imputed:  # bridge219 only: mean of the neighbouring weeks
-            W[:, g - 1] = (W[:, g - 2] + W[:, g]) / 2
+        if mode == "catgap4_pre60":
+            runs = missing_runs(np.flatnonzero(W.sum(0) > 0) + 1, weeks_in[0], weeks_in[-1])
+            if any(b - a + 1 > MAX_GAP for a, b in runs):
+                dropped[cat] = runs
+                cnt[cat] = dict(upcs=len(upcs), eligible=0, eligible_on_pretest60=0)
+                continue
+            bridged[cat] = runs
+        else:
+            runs = [(g, g) for g in imputed]
+        for a, b in runs:  # mean of the weeks on both sides of the run
+            W[:, a - 1:b] = ((W[:, a - 2] + W[:, b]) / 2)[:, None]
+        if mode == "catgap4_pre60":
+            assert (W[:, weeks_in - 1].sum(0) > 0).all(), cat  # no week of a kept category is empty
         Mo = W @ M  # all months, partial ones included
         tw, tm = W.sum(), Mo.sum()
         assert abs(tm - tw) <= 1e-9 * max(abs(tw), 1), (cat, tm, tw)  # day-split conserves mass
@@ -160,7 +187,7 @@ def main(mode="strict"):
             cnt[cat] = dict(upcs=len(upcs), eligible=0, eligible_on_pretest60=0)
             continue
         ok = lambda A: (A.mean(1) > 0) & ((A > 0).mean(1) >= MIN_SHARE)
-        pre60 = mode == "bridge219_pre60"  # criteria on the 60 months before the test year only
+        pre60 = mode.endswith("_pre60")  # criteria on the 60 months before the test year only
         elig = ok(Mo[:, pre]) if pre60 else ok(X)
         c = dict(upcs=len(upcs), eligible=int(elig.sum()), eligible_on_pretest60=int(ok(Mo[:, pre]).sum()), eligible_on_72=int(ok(X).sum()))
         if wide is not None:  # 84-month window, criteria on its first 72 months
@@ -186,22 +213,27 @@ def main(mode="strict"):
     meta = dict(rule="D3 of experiments-annual-totals-from-short-monthly-series-v01", week1=WEEK1.isoformat(),
                 week_range=(int(present.min()), max_week), global_gap_weeks=gaps,
                 last_week_end=(week_start(max_week) + dt.timedelta(days=6)).isoformat(),
-                mode=mode, imputed_weeks=imputed, contiguous_run=(len(tail), months[tail[0]], months[tail[-1]]),
+                mode=mode, imputed_weeks=imputed, bridged_runs=bridged, dropped_categories=dropped, max_gap_weeks=MAX_GAP, contiguous_run=(len(tail), months[tail[0]], months[tail[-1]]),
                 full_months=(months[fidx[0]], months[fidx[-1]], len(fidx)), data_quality=counts, mass_check=sums,
                 eligibility_variants=cnt,
                 test_year_months=months_cal[-12:], calibration_year_months=months_cal[-24:-12],
-                decisions=["1. week 219 bridged by the per-UPC mean of weeks 218 and 220",
+                decisions=["1. " + ("runs of up to 4 weeks missing from a category bridged by the per-UPC mean of the weeks on both sides, categories with longer runs dropped"
+                                    if mode == "catgap4_pre60" else "week 219 bridged by the per-UPC mean of weeks 218 and 220"),
                            "2. eligibility (positive mean, sales > 0 in >= 90% of months) measured on the 60 months before the test year only; every kept series still has all 72 months 1991-05..1997-04, full and present",
-                           "3. no store-churn adjustment (to be declared as a threat)"] if mode == "bridge219_pre60" else [])
+                           "3. no store-churn adjustment (to be declared as a threat)"] if mode.endswith("_pre60") else [])
     out = dict(series_id=ids, category=cats, values=values, months=months_cal,
                counts_per_category={k: v["eligible"] for k, v in cnt.items()}, n_series=len(ids),
                store_churn=churn, meta=meta)
-    name = {"strict": "dominicks_monthly.pkl", "bridge219_pre60": "dominicks_monthly_d3.pkl"}.get(mode, f"dominicks_monthly_{mode}.pkl")
+    name = {"strict": "dominicks_monthly.pkl", "catgap4_pre60": "dominicks_monthly_d3.pkl"}.get(mode, f"dominicks_monthly_{mode}.pkl")
     with open(os.path.join(OUT, name), "wb") as f:
         pickle.dump(out, f)
 
     print("\nmode", mode, "->", name)
     print("months kept:", (months_cal[0], months_cal[-1]) if months_cal else None, f"({len(months_cal)})")
+    for k, v in dropped.items():
+        print(f"  dropped {k}: runs of missing weeks {v}")
+    for k, v in bridged.items():
+        print(f"  bridged {k}: {v}")
     for k, v in cnt.items():
         print(f"  {k}: upcs={v['upcs']} eligible={v['eligible']} on_pretest60={v['eligible_on_pretest60']} "
               f"72_before_test={v.get('eligible_72_before_test')}")

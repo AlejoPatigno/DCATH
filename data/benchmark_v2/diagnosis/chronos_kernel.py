@@ -8,7 +8,7 @@ find = lambda e, f: os.path.join(os.environ[e], f) if os.environ.get(e) else nex
 g = lambda k: lzma.decompress(base64.b85decode(B[k])); B['H'] = open(find('E1_DATA', 'e1_H.b85'), encoding='ascii').read()
 ids = g('ids').decode().split('|'); S = g('S').decode().split('|'); S5 = g('S5').decode().split('|')
 Y4 = np.frombuffer(np.frombuffer(g('H'), np.uint8).reshape(4, -1).T.tobytes(), np.int32).astype(np.int64).reshape(len(ids), 72).cumsum(1) / 100; row = {s: i for i, s in enumerate(ids)}
-d3 = np.load(find('E3_DATA', 'd3_monthly.npz')); Y3 = d3['values'].astype(float); S3 = [str(x) for x in d3['series_id']]; assert Y3.shape == (2015, 72)
+d3 = np.load(find('E3_DATA', 'd3_monthly.npz')); Y3 = d3['values'].astype(float); S3 = [str(x) for x in d3['series_id']]; assert Y3.shape == (len(S3), 72) == (1275, 72)
 HIST = {('D1', s): Y4[row[s]] for s in S} | {('D3', s): y for s, y in zip(S3, Y3)}
 if find('M5_DIR', 'sales_train_evaluation.csv') or not FAKE:
     df = pd.read_csv(find('M5_DIR', 'sales_train_evaluation.csv')); dc = [c for c in df.columns if c.startswith('d_')]

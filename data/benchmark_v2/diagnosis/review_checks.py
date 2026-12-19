@@ -3,11 +3,15 @@
 Needs confirm_cells.pkl, m5_cells.pkl, e3_cells.pkl, e3_result.pkl, posthoc_baselines.pkl and chronos_score.pkl.
 1. Retrains the equal-weight width unit (same code path, seeds and rows as E1) and writes its coefficients to width_unit_coefficients.json,
    after asserting that it reproduces the published per-series scores and costs on D1, D2 and D3.
-2. Scores it with the limits on the centres removed, and with zero as the lowest value of every bound and quantity of every arm.
+2. Scores it with the limits on the centres removed, and, separately, with zero as the lowest value of every bound and quantity of
+   every arm while the [0, 4] limit on the centres stays in place.
 3. Scores it without the conformal multiplier (trained half width used as it is).
 4. Production cost on D2 for the equal-weight arm, and pure transfer of the D1 calibration to D2.
 5. Coverage by category (D3) and by exponential smoothing form (D1, D2, D3); medians, trimmed means and rank tests.
-6. Bootstrap over the 23 categories of D3 and the 7 departments of D2 instead of over products.
+6. Bootstrap over the 15 categories of D3 and the 7 departments of D2 instead of over products.
+7. Absolute error of each centre (ETS, Theta, last twelve months, their mean).
+8. D3 only: the comparisons on the categories with no bridged week in the calibration or test year, and the share of the misses below
+   that comes from products with no sale in the last three months of the test year.
 """
 import json, os, pickle, sys
 from statistics import NormalDist
@@ -105,25 +109,35 @@ def main():
                 for a, (c, u) in A.items():
                     G = F if a == 'Transfer' else Q; e = (G['y'] - c(G)) / u(G); s = q(np.abs(e)); c0, u0 = c(T), u(T); qt = [c0 + q(e, t) * u0 for t in TAU]; put(a, c0 - s * u0, c0 + s * u0, qt)
                     if a == 'DCATH': put('DCATH no multiplier', c0 - u0, c0 + u0, [c0 + PHI(t) / PHI(.95) * u0 for t in TAU])
-                    if a in ('DCATH no limit', 'Theta no limit', 'Mean no limit'):  # same rule for every arm: nothing below zero
-                        b = {'DCATH no limit': 'DCATH floor', 'Theta no limit': 'Theta floor', 'Mean no limit': 'Mean floor'}[a]; put(b, np.maximum(c0 - s * u0, 0), np.maximum(c0 + s * u0, 0), [np.maximum(x, 0) for x in qt])
+                    if a in ('DCATH', 'Theta', 'Mean rule'):  # same rule for every arm: nothing below zero; the centres keep their limit
+                        b = {'DCATH': 'DCATH floor', 'Theta': 'Theta floor', 'Mean rule': 'Mean floor'}[a]; put(b, np.maximum(c0 - s * u0, 0), np.maximum(c0 + s * u0, 0), [np.maximum(x, 0) for x in qt])
                 i_, lo, hi, *_ = R['Zd'][tag, h, 'Zarpas re-tuned', l]; assert (i_ == te).all(); S['Zarpas floor'][:, te] += score(y, np.maximum(lo, 0), np.maximum(hi, 0)) / 2
                 if name == 'D1': continue
                 sd = np.array([lt[ids[i], l, 0]['sd12'] for i in te]) / T['level']; qt = [T['last'] + PHI(t) * np.sqrt(12) * sd for t in TAU]; put('Safety stock', None, None, qt); put('Safety stock floor', None, None, [np.maximum(x, 0) for x in qt])
         d = np.abs(S['DCATH'][1] - ref['C1 alone'][1]); print(f'\n===== {name}: n = {n}; retrained DCATH {S["DCATH"][1].mean():.4f} against published {ref["C1 alone"][1].mean():.4f}, largest per-series difference {d.max():.4f}'); assert abs(S['DCATH'][1].mean() / ref['C1 alone'][1].mean() - 1) < 5e-3
         for a, b in (('Theta', 'simple rule'), ('Mean rule', 'mean rule')): assert np.allclose(S[a][1], ref[b][1], atol=1e-3)
+        ce = {a: np.mean([np.abs((P[name, l, 0]['C'].mean(1) if k is None else P[name, l, 0]['C'][:, k]) - P[name, l, 0]['y']) for l in LS], 0) for a, k in (('ETS', 0), ('Theta', 1), ('Last year', 2), ('Mean of three', None))}
+        print('  centre error |error| / level:', ', '.join(f'{a} {v.mean():.4f}' for a, v in ce.items()), '| mean of three', ', '.join(f'vs {a} {ratio(ce["Mean of three"], ce[a])}' + (f' by group {ratio(ce["Mean of three"], ce[a], groups)}' if groups is not None else '') for a in ('ETS', 'Theta', 'Last year')))
         pub = ref['C1 alone']; print(f'series with a centre outside [0, 4] in the test cells: {clipped.sum()}')
         for a in V: v = S[a]; print(f'  {a:20s} RIS {v[1].mean():.4f} | cov {v[0].mean():.1%} above {v[3].mean():.1%} below {v[4].mean():.1%} width {v[2].mean():.3f}')
         print('  limits removed: DCATH vs Theta', ratio(S['DCATH no limit'][1], S['Theta no limit'][1]), '| vs Mean rule', ratio(S['DCATH no limit'][1], S['Mean no limit'][1]), '| vs Zarpas re-tuned', ratio(S['DCATH no limit'][1], ref['Zarpas re-tuned'][1]))
         print('  zero floor in every arm: DCATH vs Theta', ratio(S['DCATH floor'][1], S['Theta floor'][1]), '| vs Mean rule', ratio(S['DCATH floor'][1], S['Mean floor'][1]), '| vs Zarpas re-tuned', ratio(S['DCATH floor'][1], S['Zarpas floor'][1]))
         print('  calibration alone: DCATH vs no multiplier', ratio(pub[1], S['DCATH no multiplier'][1]))
-        arms = {'Theta': ref['simple rule'], 'Mean rule': ref['mean rule'], 'Zarpas re-tuned': ref['Zarpas re-tuned'], 'Constant unit': PB[name, 'constant unit']['res'], 'Conformal ETS': PB[name, 'conformal ETS']['res'], 'Conformal Zarpas': PB[name, 'CQR Zarpas']['res'], 'Conformal Chronos-2': CH[name, 'conformal']['res'], 'Raw Chronos-2': CH[name, 'raw']['res']}
+        arms = {'Theta': ref['simple rule'], 'Mean rule': ref['mean rule'], 'Zarpas re-tuned': ref['Zarpas re-tuned'], 'Constant unit': PB[name, 'constant unit']['res'], 'Conformal ETS': PB[name, 'conformal ETS']['res'], 'Mean centre, ETS unit': PB[name, 'ETS unit']['res'], 'Conformal Zarpas': PB[name, 'CQR Zarpas']['res'], 'Conformal Chronos-2': CH[name, 'conformal']['res'], 'Raw Chronos-2': CH[name, 'raw']['res']}
         x = pub[1]; trim = lambda v, b: np.sort(v)[:int(.99 * n)].mean(); top = x.argmax(); print(f'  DCATH median {np.median(x):.3f}, mean of lowest 99% {trim(x, x):.3f}; largest series {x[top] / x.sum():.1%} of the sum, mean without it {np.delete(x, top).mean():.4f}, top 1% {np.sort(x)[-max(n // 100, 1):].sum() / x.sum():.1%}')
         for a, v in arms.items(): print(f'    vs {a:20s} mean {ratio(x, v[1])} | median {np.median(v[1]):.3f} | 99% mean {trim(v[1], v[1]):.3f} | rank-biserial {rb(x, v[1])}' + (f' | by group 95% {ratio(x, v[1], groups)} 98.33% {ratio(x, v[1], groups, 100 - 5 / 3)}' if groups is not None else '') + f' | without the largest series {100 * (np.delete(x, top).mean() / np.delete(v[1], top).mean() - 1):+.1f}%')
         fm = np.array([[Z['ZR'][tag, s, l, 0]['form'] for l in LS] for s in ids]); cells = {a: np.zeros((n, 2)) for a in ('DCATH',)}; iv = R['IV3']['C1 alone'] if name == 'D3' else R['IV'][tag, 'C1 alone']
         for (l, h), (i, lo, hi, yy) in iv.items(): cells['DCATH'][i, LS.index(l)] = (yy >= lo) & (yy <= hi)
         assert abs(cells['DCATH'].mean() - pub[0].mean()) < 1e-9; print('  coverage by ETS form (cells):', ', '.join(f'{f} {cells["DCATH"][fm == k].mean():.1%} ({(fm == k).sum()})' for k, f in enumerate(('ANN', 'AAdN', 'ANA', 'AAdA'))))
         if groups is not None: t = sorted((pub[0][groups == g].mean(), g, int((groups == g).sum())) for g in np.unique(groups)); print('  coverage by group:', ', '.join(f'{g} {c:.1%} ({k})' for c, g, k in t)); print(f'  groups below 87%: {sum(c < .87 for c, *_ in t)}, above 93%: {sum(c > .93 for c, *_ in t)} of {len(t)}')
+        if name == 'D3':
+            d3 = load('dominicks_monthly_d3.pkl'); V3 = np.array(d3['values']); assert list(d3['series_id']) == list(ids); cal_test = range(294, 399)  # weeks of 1995-05 to 1997-04
+            gap = {c for c, rs in d3['meta']['bridged_runs'].items() if any(a <= cal_test[-1] and b >= cal_test[0] for a, b in rs)}; ok = ~np.isin(groups, list(gap)); rs0 = R['cost3']['C1 alone'].mean(0)
+            print(f'  no bridged week in the calibration or test year: {ok.sum()} UPCs, categories {sorted(set(groups[ok]))}; DCATH {x[ok].mean():.4f}, coverage {pub[0][ok].mean():.1%}')
+            for a, v in arms.items(): print(f'    vs {a:22s} {ratio(x[ok], v[1][ok])}, 98.33% {ratio(x[ok], v[1][ok], None, 100 - 5 / 3)}')
+            for a, b in (('Theta', 'simple rule'), ('safety stock', 'safety stock'), ('Mean rule', 'mean rule')): print(f'    cost vs {a:12s} {ratio(rs0[ok], R["cost3"][b].mean(0)[ok])}')
+            stop, zero = (V3[:, 69:] == 0).all(1), V3[:, 60:].sum(1) == 0; bl = pub[4]; early = (V3[:, 57:60] == 0).all(1)
+            print(f'  no sale in the last 3 months: {stop.sum()} UPCs ({stop.mean():.1%}), {bl[stop].sum() / bl.sum():.1%} of the misses below, coverage {pub[0][stop].mean():.1%}; the rest: below {bl[~stop].mean():.1%}, above {pub[3][~stop].mean():.1%}, coverage {pub[0][~stop].mean():.1%}; no sale in the whole test year {zero.sum()}; no sale in the 3 months before it {early.sum()}')
         if name != 'D1':
             kd = K['DCATH'].mean(0); print('  cost, mean over r:', ', '.join(f'{a} {v.mean():.4f}' for a, v in K.items())); pg = lambda a: 100 * np.mean([abs(E[a][k].mean() - TAU[k]) for k in range(4)])
             if name == 'D3': assert np.allclose(K['Safety stock'], R['cost3']['safety stock'], atol=1e-6) and abs(kd.mean() - R['cost3']['C1 alone'].mean()) < 5e-3; kd = R['cost3']['C1 alone'].mean(0)

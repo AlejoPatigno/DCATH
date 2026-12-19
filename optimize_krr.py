@@ -1,19 +1,16 @@
-"""Optimización de hiperparámetros del Kernel Ridge Regressor (ICMD, top-10 series).
+"""Hyperparameter search for the kernel ridge regression (KRR) baseline on the confidential industrial panel.
 
-Esquema:
-  - Objetivo: Cantidad_Neta mensual (las 10 series de continuidad 100%, las
-    mismas que el notebook exporta en `series_prioritarias.json`).
-  - Horizonte h=1; hold-out = últimos 6 meses (2024-09 a 2025-02).
-  - Dos arquitecturas: modelo GLOBAL (pooled, 10 series) y modelo POR SERIE.
-  - Se optimizan conjuntamente cuatro decisiones:
-      (a) conjunto de características (corto / estacional / extendido),
-      (b) transformación log1p del objetivo,
-      (c) parametrización en nivel y[t] o en diferencia y[t]-y[t-1],
-      (d) hiperparámetros del KRR (kernel, alpha, gamma, degree, coef0).
-  - Selección por MAE de validación cruzada temporal (TimeSeriesSplit expansivo),
-    siempre medido en UNIDADES ORIGINALES para que todas las configuraciones
-    sean comparables entre sí.
-  - Se contrastan tres líneas base: naive, naive estacional y media móvil de 12.
+Outline:
+  - Target: monthly net units of the priority products.
+  - One-month-ahead forecasts; the last months are held out.
+  - Two architectures: one GLOBAL model (pooled series) and one model PER SERIES.
+  - Four choices are optimised together:
+      (a) feature set (short / seasonal / extended),
+      (b) log1p transform of the target,
+      (c) level y[t] or difference y[t]-y[t-1],
+      (d) KRR hyperparameters (kernel, alpha, gamma, degree, coef0).
+  - Selection by the MAE of an expanding time-series cross-validation, always in ORIGINAL UNITS.
+  - Three baselines: naive, seasonal naive and 12-month moving average.
 """
 from __future__ import annotations
 
